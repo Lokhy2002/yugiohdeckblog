@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer-when-downgrade">
+<title>Clean Reader</title>
+<style>
+  :root{
+    --bg:#f7f6f3; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e2dc;
+    --accent:#2f5d8a; --chip:#eceae4; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04);
+  }
+  [data-theme=dark]{
+    --bg:#121316; --panel:#1b1d21; --ink:#e7e7ea; --muted:#9a9ba3; --line:#2b2e34;
+    --accent:#8ab4e8; --chip:#262930; --shadow:none;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.75 system-ui,-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .bar{max-width:1100px;margin:0 auto;padding:10px 16px;display:flex;gap:12px;align-items:center}
+  .brand{font-weight:700;font-size:18px;color:var(--ink);white-space:nowrap}
+  .brand small{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+  form.search{flex:1;display:flex}
+  form.search input{flex:1;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;
+    background:var(--panel);color:var(--ink);font:inherit;font-size:15px}
+  button{font:inherit;font-size:14px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+  .crumbs{color:var(--muted);font-size:14px;margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .labels{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px}
+  .labels details{width:100%}
+  .labels summary{cursor:pointer;color:var(--muted);font-size:14px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    box-shadow:var(--shadow);display:flex;flex-direction:column;color:inherit}
+  .card:hover{text-decoration:none;border-color:var(--accent)}
+  .thumb{aspect-ratio:16/10;background:var(--chip) center/cover no-repeat}
+  .card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px}
+  .card h3{margin:0;font-size:15px;line-height:1.45}
+  .meta{color:var(--muted);font-size:12.5px}
+  .pager{display:flex;justify-content:center;gap:10px;margin-top:28px}
+  .status{color:var(--muted);text-align:center;padding:40px 0}
+  article{max-width:760px;margin:0 auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:28px clamp(16px,4vw,40px);box-shadow:var(--shadow)}
+  article h1{font-size:clamp(22px,3.2vw,30px);line-height:1.35;margin:0 0 8px}
+  article .meta{margin-bottom:16px}
+  .content{overflow-wrap:anywhere}
+  .content img{max-width:100%;height:auto;border-radius:6px}
+  .content iframe,.content video{max-width:100%}
+  .content table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+  .content td,.content th{border:1px solid var(--line);padding:4px 8px}
+  .content [style*="color"]{ }
+  [data-theme=dark] .content *{background-color:transparent !important}
+  [data-theme=dark] .content [style*="color"]{color:inherit !important}
+  .source{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+  .toc{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px}
+  @media (max-width:560px){.brand small{display:none}.bar{gap:8px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#/">Clean Reader<small>無廣告閱讀</small></a>
+    <form class="search" id="searchForm" role="search">
+      <input id="q" type="search" placeholder="搜尋文章…" aria-label="搜尋文章">
+    </form>
+    <button id="themeBtn" type="button" aria-label="切換深色模式">◐</button>
+  </div>
+</header>
+<main id="app"><div class="status">載入中…</div></main>
+<div class="toc"><button id="topBtn" type="button" hidden>↑ 頂部</button></div>
+
+<script>
+(function(){
+'use strict';
+
+// ---- Config: the blog whose public feed we read ----
+var BLOG = 'https://theygopedia.blogspot.com';
+var PAGE_SIZE = 24;
+
+var app = document.getElementById('app');
+var labelsCache = null;
+
+// ---- Theme (saved in this browser only) ----
+var root = document.documentElement;
+function setTheme(t){ root.dataset.theme = t; try{localStorage.setItem('cr-theme',t);}catch(e){} }
+setTheme((function(){ try{return localStorage.getItem('cr-theme');}catch(e){} })() ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+document.getElementById('themeBtn').onclick = function(){ setTheme(root.dataset.theme==='dark'?'light':'dark'); };
+
+var topBtn = document.getElementById('topBtn');
+addEventListener('scroll', function(){ topBtn.hidden = scrollY < 600; }, {passive:true});
+topBtn.onclick = function(){ scrollTo({top:0,behavior:'smooth'}); };
+
+// ---- JSONP feed loader (Blogger feeds allow alt=json-in-script from any origin) ----
+var seq = 0;
+function feed(path, params){
+  return new Promise(function(resolve, reject){
+    var cb = '__cr_cb_' + (++seq);
+    var url = new URL(BLOG + path);
+    Object.keys(params||{}).forEach(function(k){ url.searchParams.set(k, params[k]); });
+    url.searchParams.set('alt','json-in-script');
+    url.searchParams.set('callback', cb);
+    var s = document.createElement('script');
+    var timer = setTimeout(function(){ done(new Error('讀取逾時')); }, 20000);
+    function done(err, data){
+      clearTimeout(timer); delete window[cb]; s.remove();
+      err ? reject(err) : resolve(data);
+    }
+    window[cb] = function(data){ done(null, data); };
+    s.onerror = function(){ done(new Error('無法讀取 Feed')); };
+    s.src = url.href;
+    document.head.appendChild(s);
+  });
+}
+
+// ---- Helpers ----
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function postId(e){ return (e.id.$t.match(/post-(\d+)/)||[])[1]; }
+function altLink(e){ var l=(e.link||[]).find(function(x){return x.rel==='alternate';}); return l?l.href:BLOG; }
+function fmtDate(s){ try{ return new Date(s).toLocaleDateString('zh-TW',{year:'numeric',month:'short',day:'numeric'}); }catch(e){ return s; } }
+function bigThumb(u){
+  if(!u) return '';
+  return u.replace(/\/s\d+(-c)?\//,'/w480-h300-c/').replace(/=s\d+(-c)?$/,'=w480-h300-c');
+}
+function firstImg(html){ var m=/<img[^>]+src="([^"]+)"/i.exec(html||''); return m?m[1]:''; }
+function labelsOf(e){ return (e.category||[]).map(function(c){return c.term;}); }
+
+// Strip scripts, inline handlers and javascript: URLs from the post HTML before showing it.
+var EMBED_OK = /^https:\/\/(www\.)?(youtube(-nocookie)?\.com|player\.vimeo\.com|www\.blogger\.com\/video)/;
+function sanitize(html){
+  var doc = new DOMParser().parseFromString('<div>'+html+'</div>','text/html');
+  doc.querySelectorAll('script,noscript,object,embed,link,meta,form,ins.adsbygoogle').forEach(function(n){n.remove();});
+  doc.querySelectorAll('iframe').forEach(function(f){
+    if(!EMBED_OK.test(f.getAttribute('src')||'')) f.remove();
+    else { f.setAttribute('loading','lazy'); f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation'); }
+  });
+  doc.querySelectorAll('*').forEach(function(n){
+    Array.from(n.attributes).forEach(function(a){
+      var name=a.name.toLowerCase(), v=a.value.trim().toLowerCase();
+      if(name.startsWith('on')) n.removeAttribute(a.name);
+      else if((name==='href'||name==='src') && v.startsWith('javascript:')) n.removeAttribute(a.name);
+    });
+    if(n.tagName==='IMG'){ n.setAttribute('loading','lazy'); n.removeAttribute('width'); n.removeAttribute('height'); }
+    if(n.tagName==='A'){
+      var h=n.getAttribute('href')||'';
+      // Links to other posts on the same blog open inside this reader.
+      if(h.indexOf(BLOG)===0 && /\/\d{4}\/\d{2}\/.+\.html/.test(h)) n.setAttribute('href','#/url/'+encodeURIComponent(h.split(/[?#]/)[0]));
+      else if(!h.startsWith('#')){ n.target='_blank'; n.rel='noopener'; }
+      // Image links: if an <a> only wraps an image, don't navigate away.
+    }
+  });
+  return doc.body.firstChild.innerHTML;
+}
+
+// ---- Views ----
+function cardHTML(e){
+  var t = (e.media$thumbnail && e.media$thumbnail.url) || firstImg(e.content && e.content.$t) || firstImg(e.summary && e.summary.$t);
+  var tags = labelsOf(e).slice(0,3).map(esc).join(' · ');
+  return '<a class="card" href="#/post/'+postId(e)+'">'+
+    '<div class="thumb"'+(t?' style="background-image:url(\''+esc(bigThumb(t))+'\')"':'')+'></div>'+
+    '<div class="body"><h3>'+esc(e.title.$t)+'</h3>'+
+    '<div class="meta">'+fmtDate(e.published.$t)+(tags?' · '+tags:'')+'</div></div></a>';
+}
+
+function labelsHTML(){
+  if(!labelsCache || !labelsCache.length) return '';
+  return '<div class="labels"><details><summary>分類標籤（'+labelsCache.length+'）</summary><div class="chips">'+
+    labelsCache.map(function(l){return '<a class="chip" href="#/label/'+encodeURIComponent(l)+'">'+esc(l)+'</a>';}).join('')+
+    '</div></details></div>';
+}
+
+// ---- Local title index for search (Blogger's own q= search is unreliable) ----
+var INDEX_KEY = 'cr-index-v1', INDEX_TTL = 12 * 3600e3, indexPromise = null;
+function slim(e){
+  return {id:postId(e), t:e.title.$t, d:e.published.$t, l:labelsOf(e),
+    i:(e.media$thumbnail && e.media$thumbnail.url) || firstImg(e.summary && e.summary.$t) || ''};
+}
+function getIndex(){
+  if(indexPromise) return indexPromise;
+  try{
+    var c = JSON.parse(localStorage.getItem(INDEX_KEY)||'null');
+    if(c && Date.now()-c.at < INDEX_TTL) return indexPromise = Promise.resolve(c.posts);
+  }catch(e){}
+  function page(start){ return feed('/feeds/posts/summary', {'max-results':150, 'start-index':start}).then(function(d){ return d.feed; }); }
+  // First request tells us the total and how many Blogger returns per page;
+  // then fetch the remaining pages in parallel (4 at a time).
+  return indexPromise = page(1).then(function(f){
+    var es = f.entry || [], total = +f.openSearch$totalResults.$t, step = es.length || 1;
+    var starts = [];
+    for(var s = 1 + step; s <= total; s += step) starts.push(s);
+    var results = [es], i = 0;
+    function worker(){
+      if(i >= starts.length) return Promise.resolve();
+      var idx = i++;
+      var end = idx+1 < starts.length ? starts[idx+1] : total + 1, got = [];
+      // Blogger may return fewer entries than asked, so keep going until this range is covered.
+      function fill(s){
+        return page(s).then(function(pf){
+          var es = pf.entry || [];
+          got = got.concat(es);
+          if(es.length && s + es.length < end) return fill(s + es.length);
+        });
+      }
+      return fill(starts[idx]).then(function(){ results[idx+1] = got; return worker(); });
+    }
+    return Promise.all([worker(),worker(),worker(),worker()]).then(function(){
+      var seen = {}, all = [];
+      results.forEach(function(list){ (list||[]).forEach(function(e){ var p = slim(e); if(!seen[p.id]){ seen[p.id]=1; all.push(p); } }); });
+      try{ localStorage.setItem(INDEX_KEY, JSON.stringify({at:Date.now(), posts:all})); }catch(e){}
+      return all;
+    });
+  }).catch(function(err){ indexPromise = null; throw err; });
+}
+function cardFromSlim(p){
+  return cardHTML({id:{$t:'post-'+p.id}, title:{$t:p.t}, published:{$t:p.d},
+    category:p.l.map(function(x){return {term:x};}), media$thumbnail:p.i?{url:p.i}:null});
+}
+function renderSearch(q, page){
+  app.innerHTML = '<div class="status">建立搜尋索引中…（第一次需要幾秒）</div>';
+  return getIndex().then(function(posts){
+    var terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    var hits = posts.filter(function(p){
+      var hay = (p.t + ' ' + p.l.join(' ')).toLowerCase();
+      return terms.every(function(t){ return hay.indexOf(t) >= 0; });
+    });
+    var pages = Math.max(1, Math.ceil(hits.length / PAGE_SIZE));
+    var slice = hits.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+    var base = '#/search/'+encodeURIComponent(q);
+    document.title = q + ' · Clean Reader';
+    app.innerHTML =
+      '<div class="crumbs"><strong>搜尋「'+esc(q)+'」</strong><span>共 '+hits.length+' 篇 · 第 '+page+' / '+pages+' 頁</span><a href="#/">← 全部文章</a></div>'+
+      (slice.length ? '<div class="grid">'+slice.map(cardFromSlim).join('')+'</div>' : '<div class="status">沒有找到文章</div>')+
+      '<div class="pager">'+
+        (page>1?'<a href="'+base+'/'+(page-1)+'"><button>← 上一頁</button></a>':'')+
+        (page<pages?'<a href="'+base+'/'+(page+1)+'"><button>下一頁 →</button></a>':'')+
+      '</div>';
+  });
+}
+
+function renderList(opts){
+  var page = opts.page || 1;
+  var path = '/feeds/posts/summary' + (opts.label ? '/-/'+encodeURIComponent(opts.label) : '');
+  var params = {'max-results':PAGE_SIZE, 'start-index':(page-1)*PAGE_SIZE+1};
+  if(opts.q) params.q = opts.q;
+  app.innerHTML = '<div class="status">載入中…</div>';
+  return feed(path, params).then(function(d){
+    var f = d.feed;
+    if(!labelsCache && f.category) labelsCache = f.category.map(function(c){return c.term;}).sort(function(a,b){return a.localeCompare(b,'zh-Hant');});
+    var entries = f.entry || [];
+    var total = +f.openSearch$totalResults.$t;
+    var heading = opts.q ? '搜尋「'+esc(opts.q)+'」' : opts.label ? '標籤：'+esc(opts.label) : '最新文章';
+    var base = opts.q ? '#/search/'+encodeURIComponent(opts.q) : opts.label ? '#/label/'+encodeURIComponent(opts.label) : '#/page';
+    var pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.title = (opts.q||opts.label||'最新文章') + ' · Clean Reader';
+    app.innerHTML =
+      '<div class="crumbs"><strong>'+heading+'</strong><span>共 '+total+' 篇 · 第 '+page+' / '+pages+' 頁</span>'+
+      ((opts.q||opts.label)?'<a href="#/">← 全部文章</a>':'')+'</div>'+
+      labelsHTML()+
+      (entries.length ? '<div class="grid">'+entries.map(cardHTML).join('')+'</div>' : '<div class="status">沒有找到文章</div>')+
+      '<div class="pager">'+
+        (page>1?'<a href="'+base+'/'+(page-1)+'"><button>← 上一頁</button></a>':'')+
+        (page<pages?'<a href="'+base+'/'+(page+1)+'"><button>下一頁 →</button></a>':'')+
+      '</div>';
+  });
+}
+
+function renderPost(entry){
+  var labels = labelsOf(entry);
+  var author = entry.author && entry.author[0] && entry.author[0].name.$t;
+  document.title = entry.title.$t + ' · Clean Reader';
+  app.innerHTML =
+    '<div class="crumbs"><a href="javascript:history.back()">← 返回</a></div>'+
+    '<article><h1>'+esc(entry.title.$t)+'</h1>'+
+    '<div class="meta">'+fmtDate(entry.published.$t)+(author?' · '+esc(author):'')+'</div>'+
+    (labels.length?'<div class="chips" style="margin-bottom:18px">'+labels.map(function(l){return '<a class="chip" href="#/label/'+encodeURIComponent(l)+'">'+esc(l)+'</a>';}).join('')+'</div>':'')+
+    '<div class="content">'+sanitize(entry.content ? entry.content.$t : (entry.summary?entry.summary.$t:''))+'</div>'+
+    '<div class="source">原文出處：<a href="'+esc(altLink(entry))+'" target="_blank" rel="noopener">'+esc(altLink(entry))+'</a>（留言請到原文）</div>'+
+    '</article>';
+  scrollTo(0,0);
+}
+
+function loadPostById(id){
+  app.innerHTML = '<div class="status">載入文章…</div>';
+  return feed('/feeds/posts/default/'+id, {}).then(function(d){ renderPost(d.entry); });
+}
+function loadPostByUrl(url){
+  app.innerHTML = '<div class="status">載入文章…</div>';
+  var path = new URL(url).pathname;
+  return feed('/feeds/posts/default', {'max-results':1, path:path}).then(function(d){
+    var e = d.feed.entry && d.feed.entry[0];
+    if(!e) throw new Error('找不到這篇文章');
+    history.replaceState(null,'','#/post/'+postId(e));
+    renderPost(e);
+  });
+}
+
+// ---- Router ----
+function route(){
+  var h = location.hash.replace(/^#\/?/,'');
+  var parts = h.split('/').map(decodeURIComponent);
+  var p;
+  if(parts[0]==='post' && parts[1]) p = loadPostById(parts[1]);
+  else if(parts[0]==='url' && parts[1]) p = loadPostByUrl(parts.slice(1).join('/'));
+  else if(parts[0]==='search' && parts[1]){ document.getElementById('q').value=parts[1]; p = renderSearch(parts[1], +parts[2]||1); }
+  else if(parts[0]==='label' && parts[1]) p = renderList({label:parts[1], page:+parts[2]||1});
+  else p = renderList({page:(parts[0]==='page' && +parts[1])||1});
+  p.catch(function(err){ app.innerHTML='<div class="status">讀取失敗：'+esc(err.message)+' <br><button onclick="location.reload()">重試</button></div>'; });
+  if(parts[0]!=='post' && parts[0]!=='url') scrollTo(0,0);
+}
+document.getElementById('searchForm').onsubmit = function(ev){
+  ev.preventDefault();
+  var q = document.getElementById('q').value.trim();
+  location.hash = q ? '#/search/'+encodeURIComponent(q) : '#/';
+};
+addEventListener('hashchange', route);
+route();
+})();
+</script>
+</body>
+</html>
